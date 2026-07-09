@@ -148,6 +148,19 @@ static LRESULT CALLBACK SwitchWndProc(HWND hWnd, UINT msg,
         // Clear the pending target so we never re-activate a stale entry.
         g_PendingTarget = ProcessEntry{};
 
+        // Because we consumed Alt-up in the hook, Windows's internal
+        // keyboard state may still think Alt is depressed.  Synthesize
+        // a brief Alt-up so the new foreground window sees a clean
+        // modifier state.
+        INPUT altUp[2] = {};
+        altUp[0].type           = INPUT_KEYBOARD;
+        altUp[0].ki.wVk         = VK_MENU;
+        altUp[0].ki.dwFlags     = KEYEVENTF_KEYUP;
+        altUp[1].type           = INPUT_KEYBOARD;
+        altUp[1].ki.wVk         = VK_MENU;
+        altUp[1].ki.dwFlags     = 0;        // down
+        SendInput(2, altUp, sizeof(INPUT));
+
         return 0;
     }
 
@@ -269,9 +282,11 @@ bool HandleProcessSwitcher(DWORD vkCode, WPARAM wParam)
                 PostMessageW(g_hSwitchWnd, WM_DEFERRED_SWITCH, 0, 0);
             }
 
-            // Return false so the Alt-up event propagates through the hook
-            // chain harmlessly.
-            return false;
+            // Return true so the Alt-up event is consumed and does NOT
+            // reach the (still-foreground) original window.  If we let
+            // Alt-up through, the window sees a complete Alt-down/up
+            // cycle and re-activates its menu bar.
+            return true;
         }
         else if (IsKeyUp(wParam) && g_State == STATE_ALT_DOWN)
         {
